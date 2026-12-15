@@ -1,0 +1,15 @@
+{
+  "db_path": "T:\\求职\\秋招\\小米\\02_推荐流量分析与算法策略诊断\\outputs\\traffic_algo_dw.db",
+  "users": 3000,
+  "items": 120,
+  "slots": 4,
+  "total_events": 66491,
+  "event_breakdown": {
+    "add_cart": 1447,
+    "click": 5838,
+    "dislike": 729,
+    "exposure": 57930,
+    "order": 547
+  },
+  "date_range": "2026-03-01 ~ 2026-03-30"
+}
