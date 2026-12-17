@@ -31,11 +31,10 @@ def export_dashboard_bundle() -> dict:
         "report": rep,
         "sensors_schema": SENSORS_SCHEMA,
     }
-    OUT_JS.parent.mkdir(parents=True, exist_ok=True)
-    OUT_JS.write_text(
-        "window.__TRAFFIC_BUNDLE__ = " + json.dumps(bundle, ensure_ascii=False, indent=2) + ";\n",
-        encoding="utf-8",
-    )
+    payload = "window.__TRAFFIC_BUNDLE__ = " + json.dumps(bundle, ensure_ascii=False, indent=2) + ";\n"
+    for target in (OUT_JS, BASE_DIR / "docs" / "data_bundle.js"):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload, encoding="utf-8")
     return {"out_js": str(OUT_JS), "daily_points": len(rep["daily_trend"])}
 
 

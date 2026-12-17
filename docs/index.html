@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>算法平台 · 推荐流量深挖与 A/B 策略诊断看板</title>
+  <script src="./data_bundle.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6fa; --card: #ffffff; --ink: #101828; --muted: #667085;
+      --border: #e4e7ec; --brand: #ff6900; --blue: #2563eb; --green: #16a34a; --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: #101828; color: #fff; padding: 16px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header h1 { margin: 0; font-size: 17px; }
+    header p { margin: 2px 0 0; font-size: 12px; color: #98a2b3; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn { border: 1px solid #344054; background: transparent; color: #d0d5dd; padding: 8px 13px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+    .tab-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+    main { max-width: 1260px; margin: 22px auto; padding: 0 20px 48px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: 0 1px 2px rgba(16,24,40,0.04); margin-bottom: 16px; }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 24px; font-weight: 700; margin: 6px 0 3px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    h2 { font-size: 16px; margin: 0 0 12px; }
+    h3 { font-size: 14px; margin: 14px 0 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: #f9fafb; color: #475467; font-weight: 600; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .b-pass { background: #dcfce7; color: #166534; }
+    .b-fail { background: #fee2e2; color: #991b1b; }
+    .b-warn { background: #fef3c7; color: #92400e; }
+    .b-blue { background: #dbeafe; color: #1e40af; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+    .funnel-row { display: flex; align-items: center; gap: 12px; margin: 10px 0; font-size: 13px; }
+    .bar-track { flex: 1; background: #eaecf0; height: 22px; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 6px; display: flex; align-items: center; padding-left: 8px; color: #fff; font-size: 11px; font-weight: 600; }
+    .callout { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 14px 16px; font-size: 13px; color: #9a3412; margin-bottom: 14px; }
+    .spark-wrap { display: flex; align-items: flex-end; gap: 4px; height: 110px; padding-top: 10px; border-bottom: 1px solid var(--border); }
+    .spark-bar { flex: 1; background: #3b82f6; border-radius: 3px 3px 0 0; position: relative; min-width: 8px; }
+    .spark-bar.anom { background: #dc2626; }
+    .spark-bar:hover::after {
+      content: attr(data-tip); position: absolute; bottom: 105%; left: 50%; transform: translateX(-50%);
+      background: #101828; color: #fff; padding: 3px 6px; border-radius: 4px; font-size: 11px; white-space: nowrap; z-index: 9;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>算法平台 · 推荐流量深挖与 A/B 策略诊断看板</h1>
+      <p>神策事件模型（Event + User + Item/Slot）｜SRM 卡方检验 + Z 检验 + 分群异质性（HTE）｜AI 异动排查 Skill</p>
+    </div>
+    <nav>
+      <button class="tab-btn active" onclick="switchTab('funnel', this)">📈 流量漏斗与推荐位</button>
+      <button class="tab-btn" onclick="switchTab('ab', this)">🧪 A/B 实验与 SRM 检验</button>
+      <button class="tab-btn" onclick="switchTab('hte', this)">🎯 分群异质性 (HTE)</button>
+      <button class="tab-btn" onclick="switchTab('anomaly', this)">🚨 流量异动 AI 诊断 Skill</button>
+      <button class="tab-btn" onclick="switchTab('schema', this)">📘 神策埋点与数据字典</button>
+    </nav>
+  </header>
+
+  <main>
+    <div class="kpi-grid" id="top-kpis"></div>
+
+    <!-- Tab 1: Funnel & Slots -->
+    <section id="tab-funnel" class="panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>全局行为转化漏斗（30 天神策事件流）</h2>
+          <div id="funnel-bars"></div>
+        </div>
+        <div class="card">
+          <h2>30 天大盘 CTR 走势（红柱为 03-22~25 故障异常期）</h2>
+          <div id="ctr-spark" class="spark-wrap"></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px;">
+            <span>2026-03-01</span><span>2026-03-15</span><span>2026-03-30</span>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>四大流量位/推荐位效率对比（自然搜索 vs 算法推荐 vs 场景导购）</h2>
+        <div class="callout">💡 <strong>核心流量机会点</strong>：<strong>商详页相似推荐</strong>占 25.2% 曝光且 CTR 高达 10.75%，但加购率仅 14.68%、CVR 仅 3.25%、RPM 仅 ¥4,808（不足搜索与凑单位的 1/5），疑似价格带/替代性未对齐，是首要流量变现洼地。</div>
+        <div id="slot-table"></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: AB & SRM -->
+    <section id="tab-ab" class="panel">
+      <div class="card">
+        <h2>Step 1 · SRM（样本比例不匹配）前置卡方校验闸门</h2>
+        <div id="srm-table"></div>
+      </div>
+      <div class="card">
+        <h2>Step 2 · 主实验 EXP_REC_V2（多目标重排 + 长尾探索）核心指标 Z 检验</h2>
+        <div id="ab-table"></div>
+      </div>
+    </section>
+
+    <!-- Tab 3: HTE -->
+    <section id="tab-hte" class="panel">
+      <div class="card">
+        <h2>分群异质性（HTE）诊断：为什么不能“一刀切全量推全”？</h2>
+        <div class="callout">🎯 <strong>策略决策沉淀</strong>：虽然实验组整体 CVR 显著提升 +25.09%、RPM +13.20%，但分群拆解揭示强烈异质性——<strong>新客</strong> CVR +4.74 pp 且次日留存 +6.28 pp（显著受益）；而<strong>高活老客</strong> CTR 显著受损 -1.02 pp（p=0.0095）。建议采用<strong>“新客/成长客全量推全 + 高活老客保留精准复购权重”</strong>的分群灰度策略。</div>
+        <div id="hte-table"></div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Anomaly Skill -->
+    <section id="tab-anomaly" class="panel">
+      <div class="card">
+        <h2>流量异动排查 Skill 自动诊断报告（2026-03-22~25 vs 基准期）</h2>
+        <div class="callout" id="anom-conclusion"></div>
+        <div class="grid-2">
+          <div>
+            <h3>一级下钻：按流量/推荐位拆解 CTR 变化</h3>
+            <div id="anom-slot-table"></div>
+          </div>
+          <div>
+            <h3>二级下钻：首页猜你喜欢 × 设备端 OS（联动负反馈率）</h3>
+            <div id="anom-os-table"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 5: Sensors Schema -->
+    <section id="tab-schema" class="panel">
+      <div class="card">
+        <h2>神策风格事件埋点模型与指标数据字典（反哺 AI 用数知识库）</h2>
+        <div id="schema-table"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const R = window.__TRAFFIC_BUNDLE__.report;
+    const S = window.__TRAFFIC_BUNDLE__.sensors_schema;
+
+    function fmt(v) { return typeof v === 'number' ? v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : v; }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function renderKPIs() {
+      const f = R.funnel;
+      const ab = R.ab_overall;
+      document.getElementById('top-kpis').innerHTML = `
+        <div class="card"><div class="kpi-label">30天总曝光 / 活跃用户</div><div class="kpi-val">${fmt(f.exposures)}</div><div class="kpi-sub">覆盖 ${fmt(f.active_users)} 名活跃用户，大盘 CTR ${f.ctr_pct}%</div></div>
+        <div class="card"><div class="kpi-label">总成交 GMV / 千次曝光收入 RPM</div><div class="kpi-val">¥${fmt(f.total_gmv_cny)}</div><div class="kpi-sub">成交 ${f.orders} 单 ｜ 大盘 RPM ¥${fmt(f.rpm_cny)}</div></div>
+        <div class="card"><div class="kpi-label">主实验点击下单率（CVR）提升</div><div class="kpi-val" style="color:var(--green)">+${ab.click_to_order_cvr.rel_lift_pct}%</div><div class="kpi-sub">10.41% vs 8.32% (p=${ab.click_to_order_cvr.p_value}，显著)</div></div>
+        <div class="card"><div class="kpi-label">长尾商品曝光占比提升</div><div class="kpi-val" style="color:var(--blue)">${ab.long_tail_exp_share.treatment_rate_pct}%</div><div class="kpi-sub">较对照组 ${ab.long_tail_exp_share.control_rate_pct}% 提升 +${ab.long_tail_exp_share.abs_lift_pp} pp</div></div>
+      `;
+    }
+
+    function renderFunnel() {
+      const f = R.funnel;
+      const steps = [
+        { name: '曝光 (exposure)', val: f.exposures, pct: 100, color: '#2563eb' },
+        { name: '点击 (click)', val: f.clicks, pct: f.ctr_pct, color: '#3b82f6' },
+        { name: '加购 (add_cart)', val: f.add_carts, pct: +(100 * f.add_carts / f.exposures).toFixed(2), color: '#f59e0b' },
+        { name: '下单 (order)', val: f.orders, pct: f.exp_to_order_pct, color: '#16a34a' },
+      ];
+      document.getElementById('funnel-bars').innerHTML = steps.map(s => `
+        <div class="funnel-row">
+          <div style="width:140px;font-weight:500;">${s.name}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(s.pct, 6)}%;background:${s.color};">${fmt(s.val)}</div></div>
+          <div style="width:72px;text-align:right;font-weight:600;">${s.pct}%</div>
+        </div>
+      `).join('');
+
+      const maxCtr = Math.max(...R.daily_trend.map(d => d.ctr_pct));
+      document.getElementById('ctr-spark').innerHTML = R.daily_trend.map(d => {
+        const isAnom = d.event_date >= '2026-03-22' && d.event_date <= '2026-03-25';
+        const h = Math.round((d.ctr_pct / maxCtr) * 95);
+        return `<div class="spark-bar ${isAnom ? 'anom' : ''}" style="height:${h}%" data-tip="${d.event_date} | CTR ${d.ctr_pct}% | 负反馈 ${d.dislike_rate_pct}%"></div>`;
+      }).join('');
+
+      document.getElementById('slot-table').innerHTML = `
+        <table><thead><tr><th>流量位</th><th>流量来源</th><th>曝光量 (占比)</th><th>CTR</th><th>点击加购率</th><th>点击下单率 CVR</th><th>RPM (¥/千次曝光)</th><th>GMV</th></tr></thead>
+        <tbody>${R.slots.map(s => `<tr>
+          <td><strong>${s.slot_name}</strong></td>
+          <td><span class="badge b-blue">${s.traffic_source}</span></td>
+          <td>${fmt(s.exposures)} (${s.exp_share_pct}%)</td>
+          <td>${s.ctr_pct}%</td><td>${s.cart_rate_pct}%</td>
+          <td><strong>${s.cvr_pct}%</strong></td>
+          <td><strong>¥${fmt(s.rpm_cny)}</strong></td>
+          <td>¥${fmt(s.gmv_cny)}</td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+
+    function renderAB() {
+      document.getElementById('srm-table').innerHTML = `
+        <table><thead><tr><th>实验 ID</th><th>实验组人数</th><th>对照组人数</th><th>实测分流比</th><th>预期分流比</th><th>卡方 χ²</th><th>p-value</th><th>SRM 校验结论</th></tr></thead>
+        <tbody>${Object.entries(R.srm_checks).map(([id, v]) => `<tr>
+          <td><code><strong>${id}</strong></code></td>
+          <td>${v.treatment_users}</td><td>${v.control_users}</td>
+          <td>${v.observed_treat_pct}%</td><td>${v.expected_treat_pct}%</td>
+          <td>${v.chi2_stat}</td><td>${v.p_value}</td>
+          <td><span class="badge ${v.srm_status.startsWith('PASS') ? 'b-pass' : 'b-fail'}">${v.srm_status}</span></td>
+        </tr>`).join('')}</tbody></table>`;
+
+      const ab = R.ab_overall;
+      const metrics = [
+        ['点击率 CTR', ab.ctr],
+        ['点击加购率', ab.click_to_cart],
+        ['点击下单率 CVR（核心转化）', ab.click_to_order_cvr],
+        ['曝光下单率（端到端转化）', ab.exp_to_order],
+        ['负反馈率（越低越好）', ab.dislike_rate],
+        ['长尾商品曝光占比（生态指标）', ab.long_tail_exp_share],
+      ];
+      document.getElementById('ab-table').innerHTML = `
+        <table><thead><tr><th>评估指标</th><th>实验组</th><th>对照组</th><th>绝对变化 (pp)</th><th>相对变化</th><th>95% 置信区间 (pp)</th><th>p-value</th><th>显著性 (α=0.05)</th></tr></thead>
+        <tbody>${metrics.map(([name, m]) => `<tr>
+          <td><strong>${name}</strong></td>
+          <td>${m.treatment_rate_pct}%</td><td>${m.control_rate_pct}%</td>
+          <td>${m.abs_lift_pp > 0 ? '+' : ''}${m.abs_lift_pp} pp</td>
+          <td><strong>${m.rel_lift_pct > 0 ? '+' : ''}${m.rel_lift_pct}%</strong></td>
+          <td>[${m.ci95_pp[0]}, ${m.ci95_pp[1]}]</td>
+          <td>${m.p_value}</td>
+          <td><span class="badge ${m.significant_005 ? 'b-pass' : 'b-warn'}">${m.significant_005 ? '统计显著' : '不显著'}</span></td>
+        </tr>`).join('')}
+        <tr><td><strong>千次曝光收入 RPM</strong></td><td>¥${fmt(ab.rpm_cny.treatment)}</td><td>¥${fmt(ab.rpm_cny.control)}</td><td>—</td><td><strong>+${ab.rpm_cny.rel_lift_pct}%</strong></td><td>—</td><td>—</td><td><span class="badge b-blue">商业正向</span></td></tr>
+        <tr><td><strong>人均 GMV (ARPU)</strong></td><td>¥${fmt(ab.arpu_cny.treatment)}</td><td>¥${fmt(ab.arpu_cny.control)}</td><td>—</td><td><strong>+${ab.arpu_cny.rel_lift_pct}%</strong></td><td>—</td><td>—</td><td><span class="badge b-blue">商业正向</span></td></tr>
+        </tbody></table>`;
+    }
+
+    function renderHTE() {
+      document.getElementById('hte-table').innerHTML = `
+        <table><thead><tr><th>用户分层</th><th>CTR 变化 (p值)</th><th>CVR 变化 (p值)</th><th>曝光下单率相对变化 (p值)</th><th>次日留存 (实验 vs 对照)</th><th>策略上线建议</th></tr></thead>
+        <tbody>${R.ab_hte_by_segment.map(h => `<tr>
+          <td><strong>${h.segment_cn}</strong> <code>${h.segment}</code></td>
+          <td>${h.ctr_lift_pp > 0 ? '+' : ''}${h.ctr_lift_pp} pp <span style="color:var(--muted)">(p=${h.ctr_p_val})</span></td>
+          <td><strong>${h.cvr_lift_pp > 0 ? '+' : ''}${h.cvr_lift_pp} pp</strong> <span style="color:var(--muted)">(p=${h.cvr_p_val})</span></td>
+          <td><strong>${h.exp_to_order_rel_lift_pct > 0 ? '+' : ''}${h.exp_to_order_rel_lift_pct}%</strong> <span style="color:var(--muted)">(p=${h.exp_to_order_p_val})</span></td>
+          <td>${h.d1_retention_treat_pct}% vs ${h.d1_retention_ctrl_pct}% (<strong>${h.d1_retention_lift_pp > 0 ? '+' : ''}${h.d1_retention_lift_pp} pp</strong>)</td>
+          <td><span class="badge ${h.segment === 'loyal_user' ? 'b-fail' : 'b-pass'}">${h.recommendation}</span></td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+
+    function renderAnomaly() {
+      const a = R.anomaly_skill;
+      document.getElementById('anom-conclusion').innerHTML = `🚨 <strong>Skill 自动诊断结论（${a.window}）</strong>：<br/>${a.conclusion}`;
+      document.getElementById('anom-slot-table').innerHTML = `
+        <table><thead><tr><th>流量位</th><th>基准期 CTR</th><th>异常期 CTR</th><th>变化 (pp)</th></tr></thead>
+        <tbody>${a.by_slot.map(r => `<tr>
+          <td><strong>${r.slot_name}</strong></td><td>${r.base_ctr}%</td><td>${r.anom_ctr}%</td>
+          <td><span class="badge ${r.delta_ctr_pp < -1 ? 'b-fail' : 'b-blue'}">${r.delta_ctr_pp > 0 ? '+' : ''}${r.delta_ctr_pp} pp</span></td>
+        </tr>`).join('')}</tbody></table>`;
+      document.getElementById('anom-os-table').innerHTML = `
+        <table><thead><tr><th>设备端 OS</th><th>CTR (基准→异常)</th><th>CTR 变化</th><th>负反馈率 (基准→异常)</th></tr></thead>
+        <tbody>${a.home_feed_by_os.map(r => `<tr>
+          <td><strong>${r.os_type}</strong></td><td>${r.base_ctr}% → ${r.anom_ctr}%</td>
+          <td><span class="badge ${r.delta_ctr_pp < -2 ? 'b-fail' : 'b-pass'}">${r.delta_ctr_pp > 0 ? '+' : ''}${r.delta_ctr_pp} pp</span></td>
+          <td>${r.base_dislike}% → <strong>${r.anom_dislike}%</strong> (${r.delta_dislike_pp > 0 ? '+' : ''}${r.delta_dislike_pp} pp)</td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+
+    function renderSchema() {
+      document.getElementById('schema-table').innerHTML = `
+        <table><thead><tr><th>事件名 (Event)</th><th>中文含义</th><th>埋点触发时机</th><th>核心公共/事件属性</th><th>指标与 AI 问数用途</th></tr></thead>
+        <tbody>${S.map(r => `<tr>
+          <td><code><strong>${r.event}</strong></code></td><td>${r.cn}</td><td>${r.trigger}</td>
+          <td style="font-size:12px;"><code>${r.props}</code></td><td style="font-size:12px;">${r.metric_usage}</td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+
+    renderKPIs(); renderFunnel(); renderAB(); renderHTE(); renderAnomaly(); renderSchema();
+  </script>
+</body>
+</html>
